@@ -8,9 +8,11 @@ import {
   getTotalSuscripcionesActivas,
 } from "../data/services";
 
+import { MetricsSection } from "./metrics";
+
 type Section =
   | "Resumen"
-  | "Ingresos"
+  | "Datos Globales y Promociones"
   | "Suscripciones"
   | "Pagos"
   | "Usuarios"
@@ -18,21 +20,12 @@ type Section =
 
 const sections: Section[] = [
   "Resumen",
-  "Ingresos",
+  "Datos Globales y Promociones",
   "Suscripciones",
   "Pagos",
   "Usuarios",
   "Informes",
 ];
-
-const data: Record<Section, number[]> = {
-  Resumen: [18, 24, 22, 34, 31, 45, 43, 55, 62, 58, 73, 84],
-  Ingresos: [20, 27, 26, 38, 35, 49, 47, 61, 67, 65, 79, 91],
-  Suscripciones: [12, 17, 21, 25, 29, 36, 39, 46, 52, 58, 63, 71],
-  Pagos: [28, 23, 31, 35, 32, 43, 48, 51, 59, 56, 66, 78],
-  Usuarios: [15, 18, 23, 30, 28, 38, 45, 48, 57, 64, 70, 76],
-  Informes: [16, 21, 19, 29, 35, 33, 44, 50, 48, 62, 69, 80],
-};
 
 // Interfaz para mapear los pagos reales de Supabase
 interface PagoReal {
@@ -56,7 +49,7 @@ function App() {
   const [period, setPeriod] = useState<"7D" | "1M" | "3M" | "1A">("1A");
 
   // Estados para guardar los datos recibidos de Supabase
-  const [totalUsuarios, setTotalUsuarios] = useState<number | string>("...");
+  const [totalUsuarios, setTotalUsuarios] = useState<number>(0);
   const [totalIngresos, setTotalIngresos] = useState<number>(0.0);
   const [paymentsList, setPaymentsList] = useState<PagoReal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -321,12 +314,12 @@ function App() {
   };
 
   // Construimos las métricas dinámicas
-  const metrics = [
-    ["Ingresos totales", `$${totalIngresos.toFixed(2)} MXN.`, "+18,2%"],
-    ["Numero de Suscripciones Activas", `${suscripciones}`, "+12,8%"],
-    ["Usuarios Activos", `${totalUsuarios}`, "+4,6%"], // Total de la tabla usuarios
-    ["Pagos completados", `${pagoscomp}`, "+9,1%"],
-  ];
+  // const metrics = [
+  //   ["Ingresos totales", `$${totalIngresos.toFixed(2)} MXN.`, "+18,2%"],
+  //   ["Numero de Suscripciones Activas", `${suscripciones}`, "+12,8%"],
+  //   ["Usuarios Activos", `${totalUsuarios}`, "+4,6%"], // Total de la tabla usuarios
+  //   ["Pagos completados", "1.429", "+9,1%"],
+  // ];
 
   return (
     <div className="min-vh-100 bg-body-tertiary">
@@ -386,20 +379,12 @@ function App() {
           </button>
         </header>
 
-        <section className="row g-3 mb-4">
-          {metrics.map(([label, value, change]) => (
-            <div className="col-12 col-sm-6 col-xl-3" key={label}>
-              <article className="card border-0 shadow-sm h-100">
-                <div className="card-body">
-                  <div className="text-secondary small">{label}</div>
-                  <div className="h4 fw-bold my-2">{value}</div>
-                  <span className="badge text-bg-success">{change}</span>
-                  <small className="text-secondary ms-2">este período</small>
-                </div>
-              </article>
-            </div>
-          ))}
-        </section>
+        <MetricsSection
+          totalIngresos={totalIngresos}
+          suscripciones={suscripciones}
+          totalUsuarios={totalUsuarios}
+        />
+
         {/* SECCION DE LA GRAFICA */}
 
         <section className="card border-0 shadow-sm mb-4">
@@ -540,12 +525,19 @@ function App() {
                         <td>
                           <span
                             className={`badge ${
-                              pago.estado === "Pendiente"
-                                ? "text-bg-warning"
-                                : "text-bg-success"
+                              pago.suscripciones?.estado?.toLowerCase() ===
+                              "vencida"
+                                ? "badge-vencida"
+                                : pago.suscripciones?.estado?.toLowerCase() ===
+                                    "pendiente"
+                                  ? "badge-pendiente"
+                                  : pago.suscripciones?.estado?.toLowerCase() ===
+                                      "activa"
+                                    ? "badge-activa"
+                                    : "badge-secondary"
                             }`}
                           >
-                            {pago.estado}
+                            {pago.suscripciones?.estado}
                           </span>
                         </td>
                       </tr>
@@ -558,7 +550,7 @@ function App() {
         </section>
 
         <p className="text-center text-secondary small mt-4">
-          Datos de demostración. Conecta Supabase para utilizar datos reales.
+          Datos de traidos de Supabase.
         </p>
       </main>
     </div>

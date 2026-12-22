@@ -27,6 +27,29 @@
   background-color: var(--bs-success) !important;
   color: #ffffff !important;
 }
+/* 🔴 Estado Vencida */
+.badge-vencida {
+  background-color: #dd868f !important;
+  color: #ffffff !important;
+}
+
+/* 🟠 Estado Pendiente */
+.badge-pendiente {
+  background-color: #f0c595 !important;
+  color: #ffffff !important;
+}
+
+/* 🔵 Estado Activa */
+.badge-activa {
+  background-color: var(--bs-primary) !important;
+  color: #ffffff !important;
+}
+
+/* ⚪ Estado desconocido */
+.badge-secondary {
+  background-color: #91ef88 !important;
+  color: #ffffff !important;
+}
 /* Cambia el azul oscuro del título pequeño superior */
 .text-primary,
 h6.text-primary,
