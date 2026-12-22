@@ -64,7 +64,7 @@ export function MetricsSection({
       suscripcionesPorcentaje,
     ],
     ["Usuarios Activos", `${totalUsuarios}`, userStats.porcentajeTexto],
-    ["Pagos completados", "1.429", "+9,1%"],
+    ["Promociones Activas", "1", "-7,1% views"],
   ];
 
   return (

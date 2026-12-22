@@ -6,9 +6,13 @@ import {
   getPagosParaGrafica,
   PagoGrafica,
   getTotalSuscripcionesActivas,
+  getSuscripcionesParaGrafica,
+  getUsuariosParaGrafica,
+  getSuscripcionesExpiradas,
 } from "../data/services";
 
 import { MetricsSection } from "./metrics";
+import { GraficaIngresos } from "./components/GraficaIngresos";
 
 type Section =
   | "Resumen"
@@ -16,6 +20,7 @@ type Section =
   | "Suscripciones"
   | "Pagos"
   | "Usuarios"
+  | "Interacciones/Inconclusas"
   | "Informes";
 
 const sections: Section[] = [
@@ -24,6 +29,7 @@ const sections: Section[] = [
   "Suscripciones",
   "Pagos",
   "Usuarios",
+  "Interacciones/Inconclusas",
   "Informes",
 ];
 
@@ -46,7 +52,6 @@ interface PagoReal {
 function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [section, setSection] = useState<Section>("Resumen");
-  const [period, setPeriod] = useState<"7D" | "1M" | "3M" | "1A">("1A");
 
   // Estados para guardar los datos recibidos de Supabase
   const [totalUsuarios, setTotalUsuarios] = useState<number>(0);
@@ -54,15 +59,24 @@ function App() {
   const [paymentsList, setPaymentsList] = useState<PagoReal[]>([]);
   const [loading, setLoading] = useState(true);
   const [suscripciones, setsuscripciones] = useState<number>(0.0);
+  const [rawSuscripciones, setRawSuscripciones] = useState<
+    { fecha_inicio: string; fecha_vencimiento: string }[]
+  >([]);
+  const [rawUsuarios, setRawUsuarios] = useState<
+    { created_at: string | null }[]
+  >([]);
+  const [rawExpiradas, setRawExpiradas] = useState<{ fecha_inicio: string }[]>(
+    [],
+  );
 
   const [rawPagos, setRawPagos] = useState<PagoGrafica[]>([]);
   var pagoscomp = 0;
+
   useEffect(() => {
     async function initSupabaseData() {
       try {
         // 1. Obtener conteo de usuarios y validar conexión
         const countUsuarios = await getTotalUsuariosCount();
-        alert("¡Conexión a Supabase realizada con éxito!");
         setTotalUsuarios(countUsuarios);
 
         const ingresos = await getTotalIngresos();
@@ -75,6 +89,22 @@ function App() {
         pagoscomp = dataPagos.length;
         const suscription = await getTotalSuscripcionesActivas();
         setsuscripciones(suscription);
+
+        //obtener los datos de las suscripciones para la grafica de suscripciones
+        getSuscripcionesParaGrafica() // 1. pide los datos a Supabase
+          .then((datos) => {
+            console.log("Suscripciones recibidas:", datos);
+            setRawSuscripciones(datos); // 2. los guarda en el estado
+          });
+        //obtener usuarios para grafica
+        getUsuariosParaGrafica()
+          .then(setRawUsuarios)
+          .catch((err) => console.error("Error al cargar usuarios:", err));
+
+        //obtener datos de suscripciones inconclusas
+        getSuscripcionesExpiradas()
+          .then(setRawExpiradas)
+          .catch((err) => console.error("Error al cargar expiradas:", err));
 
         try {
           const pagosGrafica = await getPagosParaGrafica();
@@ -96,230 +126,12 @@ function App() {
 
     initSupabaseData();
   }, []);
-
-  // 1. Calcular las etiquetas del eje X y los datos agrupados por período
-  const { labels, values, totalPeriodo } = useMemo(() => {
-    const now = new Date();
-
-    // --- OPCIÓN 1: 1 AÑO (1A) ---
-    if (period === "1A") {
-      const mesesLabels = [
-        "Ene",
-        "Feb",
-        "Mar",
-        "Abr",
-        "May",
-        "Jun",
-        "Jul",
-        "Ago",
-        "Sep",
-        "Oct",
-        "Nov",
-        "Dic",
-      ];
-      const mesesValores = new Array(12).fill(0);
-      let suma = 0;
-
-      rawPagos.forEach((pago) => {
-        if (!pago.created_at) return;
-        const fecha = new Date(pago.created_at);
-        if (fecha.getFullYear() === now.getFullYear()) {
-          const mesIndex = fecha.getMonth();
-          if (mesIndex >= 0 && mesIndex < 12) {
-            const monto = Number(pago.monto) || 0;
-            mesesValores[mesIndex] += monto;
-            suma += monto;
-          }
-        }
-      });
-
-      return { labels: mesesLabels, values: mesesValores, totalPeriodo: suma };
-    }
-
-    // --- OPCIÓN 2: 3 MESES (3M) ---
-    else if (period === "3M") {
-      const mesesNombres = [
-        "Ene",
-        "Feb",
-        "Mar",
-        "Abr",
-        "May",
-        "Jun",
-        "Jul",
-        "Ago",
-        "Sep",
-        "Oct",
-        "Nov",
-        "Dic",
-      ];
-      const labels3M: string[] = [];
-      const values3M = [0, 0, 0];
-      let suma = 0;
-
-      // Obtener los nombres de los últimos 3 meses (ej: Sep, Oct, Nov)
-      for (let i = 2; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        labels3M.push(mesesNombres[d.getMonth()]);
-      }
-
-      const hace3Meses = new Date(now.getFullYear(), now.getMonth() - 2, 1);
-      hace3Meses.setHours(0, 0, 0, 0);
-
-      rawPagos.forEach((pago) => {
-        if (!pago.created_at) return;
-        const fecha = new Date(pago.created_at);
-        if (fecha >= hace3Meses) {
-          // Calcular a cuál de los 3 meses pertenece
-          const diffMeses =
-            (now.getFullYear() - fecha.getFullYear()) * 12 +
-            (now.getMonth() - fecha.getMonth());
-          const idx = 2 - diffMeses;
-          if (idx >= 0 && idx < 3) {
-            const monto = Number(pago.monto) || 0;
-            values3M[idx] += monto;
-            suma += monto;
-          }
-        }
-      });
-
-      return { labels: labels3M, values: values3M, totalPeriodo: suma };
-    }
-
-    // --- OPCIÓN 3: 1 MES (1M) ---
-    else if (period === "1M") {
-      const semanasLabels = ["Sem 1", "Sem 2", "Sem 3", "Sem 4"];
-      const semanasValores = [0, 0, 0, 0];
-      let suma = 0;
-      const limite30Dias = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-
-      rawPagos.forEach((pago) => {
-        if (!pago.created_at) return;
-        const fecha = new Date(pago.created_at);
-        if (fecha >= limite30Dias) {
-          const diffDias = Math.floor(
-            (now.getTime() - fecha.getTime()) / (1000 * 3600 * 24),
-          );
-          const idx = Math.min(3, Math.max(0, 3 - Math.floor(diffDias / 7.5)));
-          const monto = Number(pago.monto) || 0;
-          semanasValores[idx] += monto;
-          suma += monto;
-        }
-      });
-
-      return {
-        labels: semanasLabels,
-        values: semanasValores,
-        totalPeriodo: suma,
-      };
-    }
-
-    // --- OPCIÓN 4: 7 DÍAS (7D) ---
-    else {
-      const diasLabels: string[] = [];
-      const diasValores = new Array(7).fill(0);
-      let suma = 0;
-
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-        diasLabels.push(d.toLocaleDateString("es-MX", { weekday: "short" }));
-      }
-
-      const limite7Dias = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      limite7Dias.setHours(0, 0, 0, 0);
-
-      rawPagos.forEach((pago) => {
-        if (!pago.created_at) return;
-        const fecha = new Date(pago.created_at);
-        if (fecha >= limite7Dias) {
-          const diffMs = now.getTime() - fecha.getTime();
-          const diffDias = Math.floor(diffMs / (1000 * 3600 * 24));
-          const idx = 6 - diffDias;
-          if (idx >= 0 && idx < 7) {
-            const monto = Number(pago.monto) || 0;
-            diasValores[idx] += monto;
-            suma += monto;
-          }
-        }
-      });
-
-      return { labels: diasLabels, values: diasValores, totalPeriodo: suma };
-    }
-  }, [period, rawPagos]);
-
-  const totalPeriodoFormateado = useMemo(() => {
-    return new Intl.NumberFormat("es-MX", {
-      style: "currency",
-      currency: "MXN",
-    }).format(totalPeriodo);
-  }, [totalPeriodo]);
-
-  // 2. Convertir los valores agrupados a puntos del SVG
-  // Cálculo de coordenadas SVG perfectamente alineadas al eje Y
-  const points = useMemo(() => {
-    if (!values || values.length === 0) return "0,220";
-
-    const maxVal = Math.max(...values);
-
-    // Si el valor máximo es 0, dibuja una línea plana en la base (y = 220)
-    if (maxVal === 0) {
-      return values
-        .map((_, index) => {
-          const x = (index / (values.length - 1)) * 760;
-          return `${x},220`;
-        })
-        .join(" ");
-    }
-
-    // Mapeo proporcional exacto:
-    // y = 220 es el 0, y = 20 es el maxVal (recorre exactamente 200px)
-    return values
-      .map((val, index) => {
-        const x = (index / (values.length - 1)) * 760;
-        const y = 220 - (val / maxVal) * 200;
-        return `${x},${y}`;
-      })
-      .join(" ");
-  }, [values]);
-
-  const yAxisScale = useMemo(() => {
-    if (!values || values.length === 0) return ["$0", "$0", "$0", "$0", "$0"];
-
-    const maxVal = Math.max(...values);
-    // Si no hay ingresos en el período, mostramos $0 en todas las marcas
-    if (maxVal === 0) return ["$0", "$0", "$0", "$0", "$0"];
-
-    // 5 marcas alineadas con las líneas del SVG (y: 20, 70, 120, 170, 220)
-    const step = maxVal / 4;
-    const scale = [
-      maxVal, // Corresponde a y = 20 (Top)
-      maxVal - step, // Corresponde a y = 70
-      maxVal - step * 2, // Corresponde a y = 120
-      maxVal - step * 3, // Corresponde a y = 170
-      0, // Corresponde a y = 220 (Base)
-    ];
-
-    // Formato oficial en pesos mexicanos (MXN)
-    return scale.map((val) =>
-      new Intl.NumberFormat("es-MX", {
-        style: "currency",
-        currency: "MXN",
-        maximumFractionDigits: 0,
-      }).format(val),
-    );
-  }, [values]);
+  const sinFecha = rawUsuarios.filter((u) => !u.created_at).length;
 
   const selectSection = (item: Section) => {
     setSection(item);
     setMenuOpen(false);
   };
-
-  // Construimos las métricas dinámicas
-  // const metrics = [
-  //   ["Ingresos totales", `$${totalIngresos.toFixed(2)} MXN.`, "+18,2%"],
-  //   ["Numero de Suscripciones Activas", `${suscripciones}`, "+12,8%"],
-  //   ["Usuarios Activos", `${totalUsuarios}`, "+4,6%"], // Total de la tabla usuarios
-  //   ["Pagos completados", "1.429", "+9,1%"],
-  // ];
 
   return (
     <div className="min-vh-100 bg-body-tertiary">
@@ -386,89 +198,60 @@ function App() {
         />
 
         {/* SECCION DE LA GRAFICA */}
+        <GraficaIngresos
+          {...(section === "Interacciones/Inconclusas"
+            ? {
+                titulo: "Suscripciones no concretadas",
+                formato: "numero" as const,
+                color: "#dd868f", // .badge-vencida
+                datos: rawExpiradas.map((s) => ({
+                  created_at: s.fecha_inicio, // sin "fin": solo cuenta una vez
+                  valor: 1,
+                })),
+              }
+            : section === "Usuarios"
+              ? {
+                  titulo: `Usuarios nuevos (${sinFecha} sin fecha, no incluidos)`,
+                  formato: "numero" as const,
+                  datos: rawUsuarios.flatMap((u) =>
+                    u.created_at
+                      ? [{ created_at: u.created_at, valor: 1 }]
+                      : [],
+                  ),
+                }
+              : section === "Suscripciones"
+                ? {
+                    titulo: "Suscripciones activas",
+                    formato: "numero" as const,
+                    datos: rawSuscripciones.map((s) => ({
+                      created_at: s.fecha_inicio,
+                      fin: s.fecha_vencimiento,
+                      valor: 1,
+                    })),
+                  }
+                : section === "Pagos"
+                  ? {
+                      titulo: "Pagos aprobados",
+                      formato: "numero" as const,
+                      datos: rawPagos.map((p) => ({
+                        created_at: p.created_at,
+                        valor: 1, // cuenta pagos, no dinero
+                      })),
+                    }
+                  : {
+                      titulo: "Ingresos acumulados",
+                      formato: "moneda" as const,
+                      datos: rawPagos.map((p) => ({
+                        created_at: p.created_at,
+                        valor: Number(p.monto),
+                      })),
+                    })}
+        />
 
-        <section className="card border-0 shadow-sm mb-4">
-          <div className="card-body p-4">
-            <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-              <div>
-                <small className="text-secondary">
-                  Resumen acumulado ({period})
-                </small>
-                {/* Muestra el total acumulado real del período seleccionado */}
-                <h2 className="h4 fw-bold mb-0">
-                  ${totalPeriodo.toFixed(2)} MXN.
-                </h2>
-              </div>
-
-              {/* Selector con las 4 opciones incluyendo 3M */}
-              <div className="btn-group btn-group-sm" role="group">
-                {(["7D", "1M", "3M", "1A"] as const).map((item) => (
-                  <button
-                    key={item}
-                    className={`btn ${period === item ? "btn-primary" : "btn-outline-primary"}`}
-                    onClick={() => setPeriod(item)}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Contenedor Eje Y + SVG */}
-            <div className="d-flex align-items-stretch gap-3">
-              <div
-                className="d-flex flex-column justify-content-between text-end text-secondary small pe-2"
-                style={{ height: "240px", minWidth: "65px" }}
-              >
-                {yAxisScale.map((label, idx) => (
-                  <span
-                    key={idx}
-                    className="lh-1"
-                    style={{ fontSize: "0.75rem" }}
-                  >
-                    {label}
-                  </span>
-                ))}
-              </div>
-
-              <div className="flex-grow-1">
-                <div
-                  className="chart-container"
-                  style={{ position: "relative", height: "240px" }}
-                >
-                  <svg
-                    viewBox="0 0 760 240"
-                    preserveAspectRatio="none"
-                    className="w-100 h-100"
-                  >
-                    {[20, 70, 120, 170, 220].map((y) => (
-                      <line
-                        key={y}
-                        x1="0"
-                        y1={y}
-                        x2="760"
-                        y2={y}
-                        className="chart-grid"
-                      />
-                    ))}
-                    <polyline points={points} className="chart-line" />
-                  </svg>
-                </div>
-
-                {/* Eje X */}
-                <div className="d-flex justify-content-between text-secondary chart-months mt-2">
-                  {labels.map((label, idx) => (
-                    <span key={idx}>{label}</span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
         {/* TERMINA SECCION DE LA GRAFICA */}
 
         <section className="card border-0 shadow-sm">
-          <div className="card-header bg-white p-4">
+          <div className="card-header --color-warming-bg p-4">
             <h2 className="h5 fw-bold mb-1">Últimos pagos</h2>
             <p className="small text-secondary mb-0">
               Detalle de las transacciones recientes.

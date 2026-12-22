@@ -84,3 +84,26 @@ export async function getTotalSuscripcionesActivas(): Promise<number> {
 
   return count ?? 0;
 }
+export async function getSuscripcionesParaGrafica() {
+  const { data, error } = await supabase
+    .from("suscripciones")
+    .select("fecha_inicio, fecha_vencimiento")
+    .in("estado", ["activa", "vencida"]);
+  if (error) throw error;
+  return data as { fecha_inicio: string; fecha_vencimiento: string }[];
+}
+
+export async function getUsuariosParaGrafica() {
+  const { data, error } = await supabase.from("usuarios").select("created_at");
+  if (error) throw error;
+  return data as { created_at: string | null }[];
+}
+
+export async function getSuscripcionesExpiradas() {
+  const { data, error } = await supabase
+    .from("suscripciones")
+    .select("fecha_inicio")
+    .eq("estado", "expirada");
+  if (error) throw error;
+  return data as { fecha_inicio: string }[];
+}
